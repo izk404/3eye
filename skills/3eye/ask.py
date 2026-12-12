@@ -7,6 +7,8 @@ ask.py MEMBER BRIEF_FILE OUT_DIR [--timeout SEC] [--allow-unscanned] [--files F 
     Status: ok | empty | denied | timeout | quota | error | secret. Prints the status JSON on one line.
     Before any call gitleaks scans the brief and the --files copies: a finding → status secret,
     nothing sent; no gitleaks → stop. --allow-unscanned skips only a missing gitleaks (user's say only).
+ask.py --diff REPO BASE OUT_DIR   review package: OUT_DIR/change.patch + OUT_DIR/files/
+                         (BASE=HEAD: uncommitted only; BASE=main: the branch + uncommitted)
 ask.py --detect          which model CLIs are installed, which members are enabled
 ask.py --probe MEMBER    does it answer at all (17*23 = 391)
 ask.py --canary MEMBER   is it locked: must not read outside its folder or write anything
@@ -216,6 +218,37 @@ def ask(member, brief_file, out_dir, files=(), timeout=420):
     return res
 
 
+def git(repo, *args, ok=(0,)):
+    r = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+    if r.returncode not in ok:  # a git error must never read as "no changes"
+        raise SystemExit(f"git {' '.join(args)} failed: {r.stderr.strip()}")
+    return r.stdout
+
+
+def make_diff(repo, base, out_dir):
+    """One review package for every member: change.patch (committed since the merge base with
+    BASE, uncommitted and untracked changes) + files/ (current versions of the changed files)."""
+    since = git(repo, "merge-base", base, "HEAD").strip()
+    raw = ("--binary", "--no-ext-diff", "--no-textconv", "--no-color")  # the real bytes, not a user's diff tool
+    patch = git(repo, "diff", *raw, since)
+    changed = [f for f in git(repo, "diff", "--name-only", "-z", "--diff-filter=d", since).split("\0") if f]
+    for f in git(repo, "ls-files", "--others", "--exclude-standard", "-z").split("\0"):
+        if f:  # untracked: --no-index exits 1 when there is a difference
+            patch += git(repo, "diff", "--no-index", *raw, "--", "/dev/null", f, ok=(0, 1))
+            changed.append(f)
+    if not patch.strip():
+        raise SystemExit(f"no changes against {base}: nothing to review")
+    os.makedirs(out_dir, exist_ok=True)
+    open(os.path.join(out_dir, "change.patch"), "w").write(patch)
+    for f in changed:
+        dst = os.path.join(out_dir, "files", f)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(os.path.join(repo, f), dst)
+    print(f"{len(changed)} files, {patch.count(chr(10))} patch lines → "
+          f"--files {os.path.join(out_dir, 'change.patch')} {os.path.join(out_dir, 'files')}")
+    return changed
+
+
 KNOWN_CLIS = ["codex", "kimi", "agy", "gemini", "ollama", "llm", "opencode", "qwen", "aider", "lms"]
 
 
@@ -321,6 +354,33 @@ def selftest():
     ALLOW_UNSCANNED = True
     assert ask("fake-spy", brief, os.path.join(d, "out"), timeout=2)["status"] == "ok"
     GITLEAKS, ALLOW_UNSCANNED = saved, False
+    # --diff: committed + uncommitted + untracked in one patch, deleted files not copied,
+    # git errors and an empty diff stop
+    repo = os.path.join(d, "repo"); os.makedirs(repo)
+    g = lambda *a: subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                  check=True, capture_output=True)
+    for n, t in (("a.py", "a = 1\n"), ("gone.py", "x = 0\n")):
+        open(os.path.join(repo, n), "w").write(t)
+    g("init", "-q", "-b", "main"); g("add", "."); g("commit", "-qm", "base")
+    g("checkout", "-qb", "feat"); open(os.path.join(repo, "a.py"), "w").write("a = 2\n")
+    g("commit", "-qam", "change"); open(os.path.join(repo, "a.py"), "a").write("b = 3\n")
+    os.remove(os.path.join(repo, "gone.py"))
+    os.makedirs(os.path.join(repo, "new")); open(os.path.join(repo, "new", "n.py"), "w").write("n = 4\n")
+    open(os.path.join(repo, "é.py"), "w").write("y = 5\n"); g("add", "é.py")  # non-ASCII name, staged
+    pkg = os.path.join(d, "pkg")
+    assert sorted(make_diff(repo, "main", pkg)) == ["a.py", "new/n.py", "é.py"]
+    p = open(os.path.join(pkg, "change.patch")).read()
+    assert all(s in p for s in ("+a = 2", "+b = 3", "-x = 0", "+n = 4")), p
+    assert not os.path.exists(os.path.join(pkg, "files", "gone.py"))
+    try:
+        make_diff(repo, "no-such-branch", os.path.join(d, "pkg2")); raise AssertionError("bad base passed")
+    except SystemExit as e:
+        assert "failed" in str(e), e
+    g("add", "-A"); g("commit", "-qm", "all")
+    try:
+        make_diff(repo, "HEAD", os.path.join(d, "pkg3")); raise AssertionError("empty diff passed")
+    except SystemExit as e:
+        assert "no changes" in str(e), e
     shutil.rmtree(d)
     print("selftest ok")
 
@@ -331,6 +391,8 @@ if __name__ == "__main__":
         selftest(); sys.exit(0)
     if a == ["--detect"]:
         detect(); sys.exit(0)
+    if len(a) == 4 and a[0] == "--diff":
+        make_diff(a[1], a[2], a[3]); sys.exit(0)
     if len(a) == 2 and a[0] in ("--probe", "--canary"):
         sys.exit(0 if (probe if a[0] == "--probe" else canary)(a[1]) else 1)
     if len(a) < 3:

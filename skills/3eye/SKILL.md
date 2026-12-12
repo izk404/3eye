@@ -68,6 +68,19 @@ If there is no `members.json` next to `ask.py`, set it up before the first sessi
 2. **Expert** — one question to the strongest member for the task.
 There is no write mode (a member editing code in a worktree). Do not improvise one by hand.
 
+## Reviewing a change (diff)
+Every member must review the same bytes. Build one package, never paste a diff into the brief by hand:
+```bash
+python3 ~/.claude/skills/3eye/ask.py --diff <repo> <base> $D/review
+# base=HEAD → uncommitted changes only; base=main → the branch since it left main + uncommitted
+```
+- It writes `change.patch` (committed, staged, unstaged and untracked changes, deleted files included) and `files/` (current versions of the changed files, for context). A git error or an empty diff stops it: "nothing to review" is never a silent pass.
+- Pass both: `--files $D/review/change.patch $D/review/files`. The brief says: review the change in `change.patch`; `files/` holds the changed files for context; use the findings format.
+- The package goes through the same secret scan. Third-party or client code → the user's explicit yes first (see Safety).
+- Reviews run long: a 25-line patch took Codex 525 s (the first try hit the 7-minute default). Call with `--timeout 600`.
+- Large patch (thousands of lines) → not to `agy`; split it by directory or ask `kimi`/`codex`.
+- Make one member blind (step 2): no PR description, no "by design".
+
 ## Running a session
 1. **Acceptance criteria and your own answer before the call.** Write down what will count as a correct answer and how you will check it, and next to it your own short decision. Write it before reading any answer, so the synthesis can show whether the council changed your mind or you followed the majority.
 2. **A self-contained brief file.** The models do not see the conversation. Template:
@@ -78,6 +91,18 @@ There is no write mode (a member editing code in a worktree). Do not improvise o
    Required: your solution; one alternative; the condition under which your conclusion is wrong.
    Format: <answer structure and language>
    ```
+   - **Findings format (reviews, bug hunts, security).** Paste this as the Format line, so three answers merge by `where` instead of by reading. A field list, not JSON: Kimi and Gemini break strict JSON.
+     ```
+     Findings, most severe first. For each finding exactly these fields:
+     - severity: critical | high | medium | low
+     - confidence: high | medium | low
+     - where: file:line (or section)
+     - evidence: a quote from the files and a concrete input or scenario that shows it
+     - impact: what goes wrong for whom
+     - fix: the smallest change
+     Only findings you can show from the files; no style nitpicks. None → write exactly: NO CONFIRMED FINDINGS
+     Last line: VERDICT: APPROVE | REVISE | BLOCK
+     ```
    - **Blind member (code or plan review).** One member gets only the material and the task: no "by design", "out of scope" or explanation of intent. The others get the full brief. A blind reviewer finds bugs the brief has already excused.
    - **Devil's advocate (optional).** If the user or you already lean towards an option, one member is told to find the strongest case against it (leaning against → the case for it). Mark this in the synthesis: the position was assigned, not reached. By default every member is neutral. Put these rules into that member's brief, or it invents objections:
      ```
@@ -101,7 +126,7 @@ There is no write mode (a member editing code in a worktree). Do not improvise o
 5. **Statuses:** `ok`; `empty` (already retried once); `denied` (agy wanted a permission — rephrase the brief so no shell is needed); `timeout`; `quota`; `error` (see `.raw`); `secret` (gitleaks found a secret in the brief or `--files`, nothing was sent; `secrets` in `.json` lists file, rule, line — remove the secret or the file and call again).
 6. **Challenge (optional).** You doubt a member's finding → a new brief to that same member, with the same `--files`, into a new folder: its previous answer, your counter-argument with evidence, and "defend it with a quote from the files and a concrete input, downgrade it, or retract it". At most once per finding. Unlike round 2, this goes to one member about one finding, not anonymised to everyone.
    Judging the reply: a defence counts only if you re-open the quoted place and it holds. A retraction without a new argument is a weak signal, not a verdict: models give in to a confident rebuttal most of the time, even a wrong one. Settle it with evidence; a finding you dismiss goes into the synthesis as "dismissed, because…".
-7. **Synthesis** (Claude does this, not the models): agreement → still verify; disagreement → settle it with evidence (a test, a document, a calculation) or leave it explicitly open; a unique finding by one member → verify it separately. Report to the user: the result, who said what in brief, what was verified, what remains open, any assigned position, and one line: "my answer before the council was X; changed / kept it because…".
+7. **Synthesis** (Claude does this, not the models): agreement → still verify; disagreement → settle it with evidence (a test, a document, a calculation) or leave it explicitly open; a unique finding by one member → verify it separately. With the findings format, merge by `where`: one line per place, who found it, the highest severity, and your verdict after checking the evidence. Report to the user: the result, who said what in brief, what was verified, what remains open, any assigned position, and one line: "my answer before the council was X; changed / kept it because…".
 8. **Optional round 2** — anonymised answers ("Model 1/2/3") to everyone for cross-critique. At most one extra round.
 
 ## Degradation

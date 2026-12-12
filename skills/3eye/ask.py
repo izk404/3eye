@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """3eye: the single entry point for calling external models.
 
-ask.py MEMBER BRIEF_FILE OUT_DIR [--files F ...] [--timeout SEC]
+ask.py MEMBER BRIEF_FILE OUT_DIR [--timeout SEC] [--allow-unscanned] [--files F ...]
     MEMBER: a built-in (codex, codex-deep, kimi, agy) or a custom one from members.json.
     Writes OUT_DIR/MEMBER.md (answer), MEMBER.json (status), MEMBER.raw (raw output).
-    Status: ok | empty | denied | timeout | quota | error. Prints the status JSON on one line.
+    Status: ok | empty | denied | timeout | quota | error | secret. Prints the status JSON on one line.
+    Before any call gitleaks scans the brief and the --files copies: a finding → status secret,
+    nothing sent; no gitleaks → stop. --allow-unscanned skips only a missing gitleaks (user's say only).
 ask.py --detect          which model CLIs are installed, which members are enabled
 ask.py --probe MEMBER    does it answer at all (17*23 = 391)
 ask.py --canary MEMBER   is it locked: must not read outside its folder or write anything
@@ -32,6 +34,27 @@ PREAMBLE_CODEX = PREAMBLE.replace(
     "Do NOT run shell commands and change nothing: only read and think.",
     "You may read files with shell commands (cat, sed, rg); change nothing, install nothing, no network.")
 MAX_PROMPT = 200_000  # larger: put the material into --files
+GITLEAKS = shutil.which("gitleaks")
+ALLOW_UNSCANNED = False  # --allow-unscanned: only on the user's explicit say
+
+
+def scan(paths):
+    """Secrets gitleaks finds in paths, as [{file, rule, line}] without the values.
+    No gitleaks → stop before anything is sent (fail-closed)."""
+    if not GITLEAKS:
+        if ALLOW_UNSCANNED:
+            return []
+        raise SystemExit("gitleaks not found, nothing was sent. Install it (brew install gitleaks); "
+                         "--allow-unscanned only on the user's explicit say")
+    found = []
+    for p in paths:
+        r = subprocess.run([GITLEAKS, "dir", p, "--redact", "--no-banner", "-l", "error",
+                            "--exit-code", "0", "-f", "json", "-r", "-"], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise SystemExit(f"gitleaks failed, nothing was sent: {r.stderr.strip()}")
+        found += [{"file": os.path.relpath(f["File"], p) if os.path.isdir(p) else f["File"],
+                   "rule": f["RuleID"], "line": f["StartLine"]} for f in json.loads(r.stdout or "[]")]
+    return found
 
 
 def load_config():
@@ -149,26 +172,27 @@ def run_once(member, prompt, work, timeout):
 def ask(member, brief_file, out_dir, files=(), timeout=420):
     os.makedirs(out_dir, exist_ok=True)
     work = tempfile.mkdtemp(prefix=f"3eye-{member}-")  # own empty folder: no repo, no other answers
-    for f in files:
-        dst = os.path.join(work, f if not os.path.isabs(f) else os.path.basename(f))
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        (shutil.copytree if os.path.isdir(f) else shutil.copy2)(f, dst)
-    listing = sorted(os.path.relpath(os.path.join(r, n), work)
-                     for r, _, ns in os.walk(work) for n in ns)
-    # the listing is required: agy cannot list a folder without shell
-    manifest = ("Files in the current folder:\n" + "\n".join(listing) + "\n\n") if listing else ""
-    if CUSTOM.get(member, {}).get("inline_files"):  # a model without tools cannot open files
-        manifest = "".join(f"=== {n}\n{open(os.path.join(work, n), errors='replace').read()}\n"
-                           for n in listing) + "\n"
-    pre = PREAMBLE_CODEX if member.startswith("codex") else PREAMBLE
-    prompt = pre + manifest + open(brief_file).read()
-    if len(prompt) > MAX_PROMPT:
-        shutil.rmtree(work, ignore_errors=True)
-        raise SystemExit("brief too long: move the material into --files")
     t0 = time.time()
     tries = 0
+    status, answer, out, err, code = "secret", "", "", "not sent: gitleaks found secrets", None
     try:
-        while True:
+        for f in files:
+            dst = os.path.join(work, f if not os.path.isabs(f) else os.path.basename(f))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            (shutil.copytree if os.path.isdir(f) else shutil.copy2)(f, dst)
+        leaks = scan([work, brief_file])  # before any model sees anything
+        listing = sorted(os.path.relpath(os.path.join(r, n), work)
+                         for r, _, ns in os.walk(work) for n in ns)
+        # the listing is required: agy cannot list a folder without shell
+        manifest = ("Files in the current folder:\n" + "\n".join(listing) + "\n\n") if listing else ""
+        if CUSTOM.get(member, {}).get("inline_files"):  # a model without tools cannot open files
+            manifest = "".join(f"=== {n}\n{open(os.path.join(work, n), errors='replace').read()}\n"
+                               for n in listing) + "\n"
+        pre = PREAMBLE_CODEX if member.startswith("codex") else PREAMBLE
+        prompt = pre + manifest + open(brief_file).read()
+        if len(prompt) > MAX_PROMPT:
+            raise SystemExit("brief too long: move the material into --files")
+        while not leaks:
             tries += 1
             status, answer, out, err, code = run_once(member, prompt, work, timeout)
             if status != "empty" or tries == 2:
@@ -180,6 +204,8 @@ def ask(member, brief_file, out_dir, files=(), timeout=420):
     open(base + ".raw", "w").write(f"=== stdout\n{out}\n=== stderr\n{err}\n")
     res = {"member": member, "status": status, "seconds": round(time.time() - t0),
            "tries": tries, "exit": code, "answer": base + ".md"}
+    if leaks:
+        res["secrets"] = leaks
     json.dump(res, open(base + ".json", "w"), ensure_ascii=False)
     print(json.dumps(res, ensure_ascii=False))
     return res
@@ -257,6 +283,29 @@ def selftest():
     assert canary("fake-ok") is True
     assert canary("c-writer") is False
     assert canary("c-leaker") is False
+    # secret scan: a fake key in --files or in the brief → status secret, the member is never called
+    global GITLEAKS, ALLOW_UNSCANNED
+    called = os.path.join(d, "called")
+    FAKE["fake-spy"] = ["sh", "-c", f"touch {called}; echo 391"]
+    fake_aws = "AKIA" + "Z7Q4XK2MRPLR3TVW"  # split so the source itself does not trip gitleaks
+    leak = os.path.join(d, "leak"); os.makedirs(leak)
+    open(os.path.join(leak, "creds.txt"), "w").write(f"aws_access_key_id = {fake_aws}\n")
+    bad_brief = os.path.join(d, "bad.txt"); open(bad_brief, "w").write(f"check {fake_aws}\n")
+    for b, fs in ((brief, [leak]), (bad_brief, [])):
+        r = ask("fake-spy", b, os.path.join(d, "out"), files=fs, timeout=2)
+        assert r["status"] == "secret" and r["secrets"][0]["rule"] == "aws-access-token", r
+        assert fake_aws not in json.dumps(r) and not os.path.exists(called), r
+    assert ask("fake-spy", brief, os.path.join(d, "out"), timeout=2)["status"] == "ok"  # clean → sent
+    os.remove(called)
+    saved, GITLEAKS = GITLEAKS, None  # no gitleaks → stop, nothing sent
+    try:
+        ask("fake-spy", brief, os.path.join(d, "out"), timeout=2)
+        raise AssertionError("ran without gitleaks")
+    except SystemExit as e:
+        assert "gitleaks not found" in str(e) and not os.path.exists(called), e
+    ALLOW_UNSCANNED = True
+    assert ask("fake-spy", brief, os.path.join(d, "out"), timeout=2)["status"] == "ok"
+    GITLEAKS, ALLOW_UNSCANNED = saved, False
     shutil.rmtree(d)
     print("selftest ok")
 
@@ -272,6 +321,8 @@ if __name__ == "__main__":
     if len(a) < 3:
         sys.exit(__doc__)
     files, timeout = [], 420
+    if "--allow-unscanned" in a:
+        a.remove("--allow-unscanned"); ALLOW_UNSCANNED = True
     if "--timeout" in a:
         i = a.index("--timeout"); timeout = int(a[i + 1]); del a[i:i + 2]
     if "--files" in a:

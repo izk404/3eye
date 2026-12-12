@@ -49,7 +49,7 @@ One member is enough → "expert" mode; high cost of error → council.
 
 ## First run: choose the members
 If there is no `members.json` next to `ask.py`, set it up before the first session:
-1. `python3 ~/.claude/skills/3eye/ask.py --detect` — which model CLIs are installed.
+1. `python3 ~/.claude/skills/3eye/ask.py --detect` — which model CLIs are installed. `gitleaks` must be installed too (`brew install gitleaks`): without it `ask.py` sends nothing.
 2. Ask the user (AskUserQuestion, multi-select): which detected models to enable. A second question: "Do you have another model to connect?" — no / a local model (Ollama, LM Studio, `llm`) / another subscription CLI.
 3. For every model to enable: `ask.py --probe <member>` (answers at all) and `ask.py --canary <member>` (must not read outside its folder or write). **Canary FAIL → do not enable it**, tell the user why.
 4. Write `members.json` (see `members.example.json`): `enabled`, optional `models` overrides, `custom` members. If the user only has one or two members, 3eye still works; one member is just a second opinion.
@@ -69,7 +69,7 @@ If there is no `members.json` next to `ask.py`, set it up before the first sessi
 There is no write mode (a member editing code in a worktree). Do not improvise one by hand.
 
 ## Running a session
-1. **Acceptance criteria before the call.** Write down what will count as a correct answer and how you will check it.
+1. **Acceptance criteria and your own answer before the call.** Write down what will count as a correct answer and how you will check it, and next to it your own short decision. Write it before reading any answer, so the synthesis can show whether the council changed your mind or you followed the majority.
 2. **A self-contained brief file.** The models do not see the conversation. Template:
    ```
    Task: <one sentence>
@@ -78,6 +78,8 @@ There is no write mode (a member editing code in a worktree). Do not improvise o
    Required: your solution; one alternative; the condition under which your conclusion is wrong.
    Format: <answer structure and language>
    ```
+   - **Blind member (code or plan review).** One member gets only the material and the task: no "by design", "out of scope" or explanation of intent. The others get the full brief. A blind reviewer finds bugs the brief has already excused.
+   - **Devil's advocate (optional).** If the user or you already lean towards an option, one member is told to find the strongest case against it. Mark this in the synthesis: the position was assigned, not reached. By default every member is neutral.
 3. **Material only as copies via `--files`.** No absolute paths to the repository in the brief.
 4. **Call** (each member as a separate process, in parallel):
    ```bash
@@ -88,9 +90,10 @@ There is no write mode (a member editing code in a worktree). Do not improvise o
    wait
    ```
    Answers in `$D/<member>.md`, status in `$D/<member>.json`, raw output in `$D/<member>.raw`.
-5. **Statuses:** `ok`; `empty` (already retried once); `denied` (agy wanted a permission — rephrase the brief so no shell is needed); `timeout`; `quota`; `error` (see `.raw`).
-6. **Synthesis** (Claude does this, not the models): agreement → still verify; disagreement → settle it with evidence (a test, a document, a calculation) or leave it explicitly open; a unique finding by one member → verify it separately. Report to the user: the result, who said what in brief, what was verified, what remains open.
-7. **Optional round 2** — anonymised answers ("Model 1/2/3") to everyone for cross-critique. At most one extra round.
+5. **Statuses:** `ok`; `empty` (already retried once); `denied` (agy wanted a permission — rephrase the brief so no shell is needed); `timeout`; `quota`; `error` (see `.raw`); `secret` (gitleaks found a secret in the brief or `--files`, nothing was sent; `secrets` in `.json` lists file, rule, line — remove the secret or the file and call again).
+6. **Challenge (optional).** You doubt a member's finding → a new brief to that same member: its previous answer, your counter-argument with evidence, and "defend it with specifics or retract it". At most once per finding. Unlike round 2, this goes to one member about one finding, not anonymised to everyone.
+7. **Synthesis** (Claude does this, not the models): agreement → still verify; disagreement → settle it with evidence (a test, a document, a calculation) or leave it explicitly open; a unique finding by one member → verify it separately. Report to the user: the result, who said what in brief, what was verified, what remains open, any assigned position, and one line: "my answer before the council was X; changed / kept it because…".
+8. **Optional round 2** — anonymised answers ("Model 1/2/3") to everyone for cross-critique. At most one extra round.
 
 ## Degradation
 - 3 answers — full council; 2 — fine; 1 — say "incomplete council"; 0 — decide alone and say so.
@@ -98,7 +101,7 @@ There is no write mode (a member editing code in a worktree). Do not improvise o
 - Budget: ≤3 members × ≤2 rounds, 7-minute timeout per call (the `ask.py` default).
 
 ## Safety
-- **Never send secrets.** Keys, tokens, `.env` files, password stores go neither into the brief nor into `--files`.
+- **Never send secrets.** Keys, tokens, `.env` files, password stores go neither into the brief nor into `--files`. `ask.py` enforces it: gitleaks scans the brief and the copies before any call; no gitleaks → it stops. `--allow-unscanned` skips only a missing gitleaks; Claude never adds it on its own, only on the user's explicit say for that call.
 - **Third-party or client code, personal data** — only after the user's explicit yes for that exact set of files: these are three external companies.
 - **Kimi stores subscription data in mainland China and trains on conversations by default.** Sessions with sensitive material run without Kimi (codex + agy).
 - **Kimi only in a live session at the user's request.** Kimi Code's Community Guidelines limit the subscription to interactive use and forbid scripted batch execution: no cron jobs, no loops over many tasks.
@@ -106,7 +109,7 @@ There is no write mode (a member editing code in a worktree). Do not improvise o
 - Security tasks: the same boundaries for every model — your own infrastructure, CTFs, lab environments. Pick the model by quality, not by who refuses less.
 
 ## Health checks
-- `python3 ~/.claude/skills/3eye/ask.py --selftest` — status logic, custom members, canary logic; no model calls.
+- `python3 ~/.claude/skills/3eye/ask.py --selftest` — status logic, custom members, canary logic, secret scan; no model calls. Requires gitleaks.
 - `ask.py --probe <member>`, `ask.py --canary <member>` — one member, real calls.
 - `eval/run.sh` — 5 tasks × 3 members (spends quota; run it manually); the key is in `eval/KEY.md`.
 - A model or CLI changed → rerun the canary from `roster.md` and `eval/run.sh`, update the table.

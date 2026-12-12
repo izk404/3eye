@@ -9,7 +9,7 @@ Use it for decisions that are expensive to get wrong: a contested architecture, 
 ## What's inside
 
 - `skills/3eye/SKILL.md` — when to call the council, how to run a session, who is good at what.
-- `skills/3eye/ask.py` — the only way the skill calls a model. One empty temp folder per member, copies of the files you pass, a timeout that kills the whole process group, and a clear status: `ok`, `empty`, `denied`, `timeout`, `quota`, `error`.
+- `skills/3eye/ask.py` — the only way the skill calls a model. One empty temp folder per member, copies of the files you pass, a timeout that kills the whole process group, and a clear status: `ok`, `empty`, `denied`, `timeout`, `quota`, `error`, `secret`. Before any call, gitleaks scans the brief and the copies: if it finds a key or token, nothing is sent.
 - `skills/3eye/roster.md` — per-model notes: how each CLI is locked down and where it bites.
 - `skills/3eye/eval/` — five tasks with an answer key (logic, a bug, a security review, a needle in a 3000-line file, Russian proofreading).
 
@@ -29,7 +29,7 @@ The defaults are Codex (`gpt-6.2-sol`), Kimi (`k3.1-pro`) and Antigravity (`gemi
 
 ## Requirements
 
-Claude Code, Python 3, and at least one logged-in CLI:
+Claude Code, Python 3, [gitleaks](https://github.com/gitleaks/gitleaks) (`brew install gitleaks`; without it `ask.py` sends nothing), and at least one logged-in CLI:
 [Codex CLI](https://github.com/openai/codex), [Kimi Code CLI](https://www.kimi.com/code), [Antigravity CLI](https://antigravity.google) (`agy`), or any other model you connect.
 
 Read your subscriptions' terms. Kimi Code's Community Guidelines allow interactive use only, so call it from a live session, not from cron. Kimi's subscription data is stored in mainland China, so don't send it secrets or client code.

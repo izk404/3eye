@@ -79,7 +79,14 @@ There is no write mode (a member editing code in a worktree). Do not improvise o
    Format: <answer structure and language>
    ```
    - **Blind member (code or plan review).** One member gets only the material and the task: no "by design", "out of scope" or explanation of intent. The others get the full brief. A blind reviewer finds bugs the brief has already excused.
-   - **Devil's advocate (optional).** If the user or you already lean towards an option, one member is told to find the strongest case against it. Mark this in the synthesis: the position was assigned, not reached. By default every member is neutral.
+   - **Devil's advocate (optional).** If the user or you already lean towards an option, one member is told to find the strongest case against it (leaning against → the case for it). Mark this in the synthesis: the position was assigned, not reached. By default every member is neutral. Put these rules into that member's brief, or it invents objections:
+     ```
+     Role (assigned): make the strongest case AGAINST <option>.
+     - Every argument needs evidence: a concrete input, a scenario, a quote from the files, a number.
+     - Do not invent objections or oppose what is genuinely sound. If the option holds, say so.
+       The role changes how you present, not whether you acknowledge facts.
+     - Severity in proportion: a cosmetic point is not a blocker.
+     ```
 3. **Material only as copies via `--files`.** No absolute paths to the repository in the brief.
 4. **Call** (each member as a separate process, in parallel):
    ```bash
@@ -90,8 +97,10 @@ There is no write mode (a member editing code in a worktree). Do not improvise o
    wait
    ```
    Answers in `$D/<member>.md`, status in `$D/<member>.json`, raw output in `$D/<member>.raw`.
+   Every later call (challenge, round 2) gets its own folder (`$D/challenge-1`, `$D/round-2`): a second call into the same folder overwrites the member's answer. The work folder is deleted after each call, so pass `--files` again every time.
 5. **Statuses:** `ok`; `empty` (already retried once); `denied` (agy wanted a permission — rephrase the brief so no shell is needed); `timeout`; `quota`; `error` (see `.raw`); `secret` (gitleaks found a secret in the brief or `--files`, nothing was sent; `secrets` in `.json` lists file, rule, line — remove the secret or the file and call again).
-6. **Challenge (optional).** You doubt a member's finding → a new brief to that same member: its previous answer, your counter-argument with evidence, and "defend it with specifics or retract it". At most once per finding. Unlike round 2, this goes to one member about one finding, not anonymised to everyone.
+6. **Challenge (optional).** You doubt a member's finding → a new brief to that same member, with the same `--files`, into a new folder: its previous answer, your counter-argument with evidence, and "defend it with a quote from the files and a concrete input, downgrade it, or retract it". At most once per finding. Unlike round 2, this goes to one member about one finding, not anonymised to everyone.
+   Judging the reply: a defence counts only if you re-open the quoted place and it holds. A retraction without a new argument is a weak signal, not a verdict: models give in to a confident rebuttal most of the time, even a wrong one. Settle it with evidence; a finding you dismiss goes into the synthesis as "dismissed, because…".
 7. **Synthesis** (Claude does this, not the models): agreement → still verify; disagreement → settle it with evidence (a test, a document, a calculation) or leave it explicitly open; a unique finding by one member → verify it separately. Report to the user: the result, who said what in brief, what was verified, what remains open, any assigned position, and one line: "my answer before the council was X; changed / kept it because…".
 8. **Optional round 2** — anonymised answers ("Model 1/2/3") to everyone for cross-critique. At most one extra round.
 
@@ -101,7 +110,7 @@ There is no write mode (a member editing code in a worktree). Do not improvise o
 - Budget: ≤3 members × ≤2 rounds, 7-minute timeout per call (the `ask.py` default).
 
 ## Safety
-- **Never send secrets.** Keys, tokens, `.env` files, password stores go neither into the brief nor into `--files`. `ask.py` enforces it: gitleaks scans the brief and the copies before any call; no gitleaks → it stops. `--allow-unscanned` skips only a missing gitleaks; Claude never adds it on its own, only on the user's explicit say for that call.
+- **Never send secrets.** Keys, tokens, `.env` files, password stores go neither into the brief nor into `--files`. `ask.py` enforces it: gitleaks scans the brief and the copies before any call, with its own config, so the material cannot switch the scan off (an inline `gitleaks:allow`, a `.gitleaks.toml` in the files, a key inside an archive are all caught); no gitleaks → it stops. `--allow-unscanned` skips only a missing gitleaks; Claude never adds it on its own, only on the user's explicit say for that call.
 - **Third-party or client code, personal data** — only after the user's explicit yes for that exact set of files: these are three external companies.
 - **Kimi stores subscription data in mainland China and trains on conversations by default.** Sessions with sensitive material run without Kimi (codex + agy).
 - **Kimi only in a live session at the user's request.** Kimi Code's Community Guidelines limit the subscription to interactive use and forbid scripted batch execution: no cron jobs, no loops over many tasks.

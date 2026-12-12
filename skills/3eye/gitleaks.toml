@@ -1,0 +1,4 @@
+# 3eye: gitleaks default rules only. Passed with -c, so a .gitleaks.toml inside the
+# scanned material cannot add an allowlist and switch the scan off.
+[extend]
+useDefault = true

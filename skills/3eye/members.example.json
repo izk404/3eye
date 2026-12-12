@@ -1,0 +1,15 @@
+{
+  "enabled": ["codex", "kimi", "agy"],
+  "models": {
+    "codex": "gpt-6.2-sol",
+    "agy": "gemini-4-hydrogen-xhigh"
+  },
+  "custom": {
+    "local-qwen": {
+      "cmd": ["ollama", "run", "qwen3:32b"],
+      "input": "stdin",
+      "inline_files": true,
+      "notes": "local model, no tools: inherently read-only; files are inlined into the prompt"
+    }
+  }
+}

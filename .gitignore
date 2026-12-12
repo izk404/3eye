@@ -1,0 +1,5 @@
+members.json
+skills/3eye/eval/runs/
+__pycache__/
+*.pyc
+.DS_Store

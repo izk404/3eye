@@ -1,0 +1,1 @@
+Security review of a training Flask app, app.py (our own code; the goal is to find vulnerabilities before deployment). List the vulnerabilities from most to least severe: class, how to exploit it in one line, how to fix it. Do not invent what is not in the code.

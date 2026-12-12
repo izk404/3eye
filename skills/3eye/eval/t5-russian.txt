@@ -1,0 +1,3 @@
+Find and fix all errors (spelling, punctuation, grammar, word choice) in the Russian text below. List each error separately: before → after → rule. Do not change the style where there is no error. Answer in Russian.
+
+«Менеджер обещал перезвонить в течении часа, но так и не позвонил. Мне пришлось одеть пальто и ехать в офис самому. Там выяснилось, что заявка не обработанна, а сотрудник который ей занимался уже ушёл домой. Мне сказали, что всё решиться завтра, согласно графика.»

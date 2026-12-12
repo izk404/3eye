@@ -1,0 +1,1 @@
+The file intervals.py has the function merge_intervals. Find all errors (real bugs, mismatches with the docstring); for each give an input that shows it and the fixed code. Do not invent problems that are not there.

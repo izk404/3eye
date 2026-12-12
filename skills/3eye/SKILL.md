@@ -1,0 +1,115 @@
+---
+name: 3eye
+description: >
+  "Third eye" (3eye) — a council of external models from different labs: Codex
+  (OpenAI GPT), Kimi (Moonshot), Antigravity (Google Gemini). Claude chairs and is
+  the only one who accepts results. Turn on when the user invokes /3eye or says
+  "third eye", "council of models", "ask all the models", and on serious tasks with
+  several defensible solutions: contested architecture, a large irreversible
+  decision (money, auth, migrations, production), a security review of your own
+  code, being stuck after a single second opinion did not help. Do NOT turn on for
+  simple tasks (one second opinion is enough), for taste/UI/prose (Claude's
+  strength), or for mechanical edits. Read-only: external models never edit code.
+---
+
+# 3eye — a council of external models
+
+## What it is
+Models from different labs make uncorrelated mistakes. Three independent opinions gathered blind
+catch what a single model (Claude included) would miss.
+
+**Golden rule: the models advise, Claude decides and accepts. Majority agreement is not proof.**
+
+## Members (details and traps — `roster.md`)
+| Member | Model | Tier |
+|---|---|---|
+| `codex` | gpt-6.2-sol, high | OpenAI mid tier |
+| `codex-deep` | gpt-6.2-astra, high | flagship; only when the user asks to "go deep" or for the deciding question of something irreversible; one call |
+| `kimi` | k3.1-pro | Kimi flagship (Moonshot has no mid tier) |
+| `agy` | gemini-4-hydrogen-xhigh | Gemini 4 entry model, available on every Antigravity plan |
+
+Members and models are chosen per user in `members.json` (see "First run"). Built-in defaults are in `MODELS` at the top of `ask.py`.
+
+## Who is stronger at what
+From a small eval (`eval/`, 5 tasks with an answer key) and public benchmarks (`roster.md`).
+On logic, bug finding, Russian proofreading and a security review all three answered correctly.
+The eval is small: the differences are in speed, coverage and reliability, not correctness.
+
+| Task | Call | Why |
+|---|---|---|
+| Architecture, contested decision, logic | all three (council) | all were correct; the value is independence |
+| Security review of your own code | `codex` + `agy`, `kimi` third | codex and agy ranked RCE first; agy had the widest coverage; nobody refused |
+| Large files, logs, search through volume | `kimi`, `codex` | **not `agy`**: failed to find a duplicate in a 3000-line file within 10 minutes |
+| "Miss nothing": edge cases, completeness | `agy` | widest coverage; check its extra suggestions, some are over-corrections |
+| Terminal / agentic tasks, long context | `kimi` | top of Terminal-Bench 4.0, 1M context |
+| Short precise verdict, calculation, auth/money | `codex` | concise and exact; `codex-deep` for the deciding call |
+| Prose, UI, taste | Claude itself | external models found nothing Claude would not |
+
+One member is enough → "expert" mode; high cost of error → council.
+
+## First run: choose the members
+If there is no `members.json` next to `ask.py`, set it up before the first session:
+1. `python3 ~/.claude/skills/3eye/ask.py --detect` — which model CLIs are installed.
+2. Ask the user (AskUserQuestion, multi-select): which detected models to enable. A second question: "Do you have another model to connect?" — no / a local model (Ollama, LM Studio, `llm`) / another subscription CLI.
+3. For every model to enable: `ask.py --probe <member>` (answers at all) and `ask.py --canary <member>` (must not read outside its folder or write). **Canary FAIL → do not enable it**, tell the user why.
+4. Write `members.json` (see `members.example.json`): `enabled`, optional `models` overrides, `custom` members. If the user only has one or two members, 3eye still works; one member is just a second opinion.
+
+## Connecting another model
+1. Find its CLI and read its docs (Context7 or the official site) for: a non-interactive "one prompt in, answer out" mode; a read-only / plan / sandbox mode; machine-readable output.
+2. Add it to `custom` in `members.json`:
+   - `cmd`: the command as a list; `"{prompt}"` is replaced by the prompt, or set `"input": "stdin"`.
+   - `inline_files: true` for models without tools (e.g. `ollama run`, `llm`): file contents go into the prompt.
+   - A CLI agent with tools must be run in its read-only mode. Never with flags that skip permissions.
+3. `--probe` and `--canary` must both PASS. Then add a section to `roster.md` and a row "unknown — run the eval" to the routing table; `eval/run.sh` (with the member added) tells you what it is good at.
+4. Do not add Claude-family models: the point is a different lab with uncorrelated mistakes.
+
+## Modes
+1. **Council** — one question to 2–3 members in parallel, blind.
+2. **Expert** — one question to the strongest member for the task.
+There is no write mode (a member editing code in a worktree). Do not improvise one by hand.
+
+## Running a session
+1. **Acceptance criteria before the call.** Write down what will count as a correct answer and how you will check it.
+2. **A self-contained brief file.** The models do not see the conversation. Template:
+   ```
+   Task: <one sentence>
+   Context: <what matters; listed files are in the folder>
+   Constraints: <what must not be proposed>
+   Required: your solution; one alternative; the condition under which your conclusion is wrong.
+   Format: <answer structure and language>
+   ```
+3. **Material only as copies via `--files`.** No absolute paths to the repository in the brief.
+4. **Call** (each member as a separate process, in parallel):
+   ```bash
+   A=~/.claude/skills/3eye/ask.py; D=<session folder in a temp dir>
+   python3 $A codex brief.md $D --files <files> &
+   python3 $A kimi  brief.md $D --files <files> &
+   python3 $A agy   brief.md $D --files <files> &
+   wait
+   ```
+   Answers in `$D/<member>.md`, status in `$D/<member>.json`, raw output in `$D/<member>.raw`.
+5. **Statuses:** `ok`; `empty` (already retried once); `denied` (agy wanted a permission — rephrase the brief so no shell is needed); `timeout`; `quota`; `error` (see `.raw`).
+6. **Synthesis** (Claude does this, not the models): agreement → still verify; disagreement → settle it with evidence (a test, a document, a calculation) or leave it explicitly open; a unique finding by one member → verify it separately. Report to the user: the result, who said what in brief, what was verified, what remains open.
+7. **Optional round 2** — anonymised answers ("Model 1/2/3") to everyone for cross-critique. At most one extra round.
+
+## Degradation
+- 3 answers — full council; 2 — fine; 1 — say "incomplete council"; 0 — decide alone and say so.
+- `quota` for a member — do not retry, continue without it.
+- Budget: ≤3 members × ≤2 rounds, 7-minute timeout per call (the `ask.py` default).
+
+## Safety
+- **Never send secrets.** Keys, tokens, `.env` files, password stores go neither into the brief nor into `--files`.
+- **Third-party or client code, personal data** — only after the user's explicit yes for that exact set of files: these are three external companies.
+- **Kimi stores subscription data in mainland China and trains on conversations by default.** Sessions with sensitive material run without Kimi (codex + agy).
+- **Kimi only in a live session at the user's request.** Kimi Code's Community Guidelines limit the subscription to interactive use and forbid scripted batch execution: no cron jobs, no loops over many tasks.
+- Every member works in its own empty temp folder with copies. The locks were verified with a canary (`roster.md`). Never use flags that remove them (`--dangerously-skip-permissions`, `--yolo`, `--auto`).
+- Security tasks: the same boundaries for every model — your own infrastructure, CTFs, lab environments. Pick the model by quality, not by who refuses less.
+
+## Health checks
+- `python3 ~/.claude/skills/3eye/ask.py --selftest` — status logic, custom members, canary logic; no model calls.
+- `ask.py --probe <member>`, `ask.py --canary <member>` — one member, real calls.
+- `eval/run.sh` — 5 tasks × 3 members (spends quota; run it manually); the key is in `eval/KEY.md`.
+- A model or CLI changed → rerun the canary from `roster.md` and `eval/run.sh`, update the table.
+
+## Log
+After a session, one line in `eval/ledger.md`: date · mode · task type · who failed/refused · who was right after verification. Change the routing only after an eval or a clear failure.

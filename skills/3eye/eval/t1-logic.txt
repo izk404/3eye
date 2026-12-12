@@ -1,0 +1,7 @@
+An island has knights (always tell the truth) and knaves (always lie). Five inhabitants A, B, C, D, E said:
+A: "Exactly one of B and C is a knight."
+B: "A and E are of the same type."
+C: "D is a knave."
+D: "Exactly three of us five are knights."
+E: "C or B is a knave."
+Who is a knight and who is a knave? Give the answer and a short proof that the solution is unique.
